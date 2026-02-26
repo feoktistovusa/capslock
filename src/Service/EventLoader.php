@@ -13,6 +13,8 @@ use Psr\Log\LoggerInterface;
 
 final class EventLoader implements EventLoaderInterface
 {
+    public const int BATCH_SIZE = 1000;
+
     /** @var EventSourceInterface[] */
     private readonly array $sources;
 
@@ -48,6 +50,7 @@ final class EventLoader implements EventLoaderInterface
         $this->running = false;
     }
 
+    /** @internal Exposed for testing only */
     public function tick(): bool
     {
         $processed = false;
@@ -82,23 +85,25 @@ final class EventLoader implements EventLoaderInterface
     {
         $sourceName = $source->getName();
 
-        $this->coordinator->waitForRateLimit($sourceName);
-        $lastEventId = $this->storage->getLastEventId($sourceName);
+        do {
+            $this->coordinator->waitForRateLimit($sourceName);
+            $lastEventId = $this->storage->getLastEventId($sourceName);
 
-        try {
-            $events = $source->fetchEvents($lastEventId);
-        } catch (EventSourceException $e) {
-            $this->logger->error('Event source unavailable: {source}', [
-                'source' => $sourceName,
-                'exception' => $e,
-            ]);
-            return;
-        } finally {
-            $this->coordinator->recordRequest($sourceName);
-        }
+            try {
+                $events = $source->fetchEvents($lastEventId);
+            } catch (EventSourceException $e) {
+                $this->logger->error('Event source unavailable: {source}', [
+                    'source' => $sourceName,
+                    'exception' => $e,
+                ]);
+                return;
+            } finally {
+                $this->coordinator->recordRequest($sourceName);
+            }
 
-        if ($events !== []) {
-            $this->storage->saveEvents($sourceName, $events);
-        }
+            if ($events !== []) {
+                $this->storage->saveEvents($sourceName, $events);
+            }
+        } while (count($events) >= self::BATCH_SIZE);
     }
 }

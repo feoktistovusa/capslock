@@ -267,6 +267,49 @@ final class EventLoaderTest extends TestCase
         $this->assertFalse($this->createLoader()->tick());
     }
 
+    public function testContinuesFetchingWhenBatchIsFull(): void
+    {
+        $firstBatch = array_map(
+            fn(int $i) => new Event($i, []),
+            range(1, EventLoader::BATCH_SIZE)
+        );
+        $secondBatch = [new Event(EventLoader::BATCH_SIZE + 1, [])];
+
+        $this->storage->method('getLastEventId')
+            ->with('test-source')
+            ->willReturnOnConsecutiveCalls(0, EventLoader::BATCH_SIZE);
+
+        $this->source->expects($this->exactly(2))
+            ->method('fetchEvents')
+            ->willReturnOnConsecutiveCalls($firstBatch, $secondBatch);
+
+        $this->storage->expects($this->exactly(2))
+            ->method('saveEvents');
+
+        $this->coordinator->expects($this->exactly(2))
+            ->method('waitForRateLimit');
+
+        $this->coordinator->expects($this->exactly(2))
+            ->method('recordRequest');
+
+        $this->createLoader()->tick();
+    }
+
+    public function testStopsFetchingWhenBatchIsNotFull(): void
+    {
+        $events = array_map(
+            fn(int $i) => new Event($i, []),
+            range(1, 500)
+        );
+
+        $this->storage->method('getLastEventId')->willReturn(0);
+        $this->source->expects($this->once())
+            ->method('fetchEvents')
+            ->willReturn($events);
+
+        $this->createLoader()->tick();
+    }
+
     private function createLoader(): EventLoader
     {
         return new EventLoader(

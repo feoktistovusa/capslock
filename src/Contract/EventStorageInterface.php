@@ -9,8 +9,10 @@ use App\DTO\Event;
 interface EventStorageInterface
 {
     /**
-     * Persists events for the given source. Implementations must guarantee that after this method
-     * returns, a subsequent getLastEventId() call from any process reflects the saved events.
+     * Persists events for the given source. Implementations must:
+     * - Guarantee that after this method returns, a subsequent getLastEventId() call
+     *   from any process reflects the saved events
+     * - Handle duplicate event IDs gracefully (idempotent writes)
      *
      * @param Event[] $events
      */
